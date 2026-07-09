@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#2a78d6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1a1a19" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Baby Tracker" />
+  <title>Baby Tracker</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍼</text></svg>" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <h1>🍼 Baby Tracker</h1>
+    <button id="range-toggle" class="range-toggle" type="button" aria-label="Change date range">7 days</button>
+  </header>
+
+  <main class="content" id="content">
+    <!-- Today summary -->
+    <section class="panel" aria-labelledby="today-heading">
+      <h2 id="today-heading" class="panel-title">Today</h2>
+      <div class="hero">
+        <div class="hero-value"><span id="today-ml">0</span><span class="hero-unit">mL</span></div>
+        <div class="hero-label">milk today · <span id="today-feeds">0</span> feeds</div>
+      </div>
+      <div class="tiles">
+        <div class="tile">
+          <div class="tile-label">Since last feed</div>
+          <div class="tile-value" id="since-feed">—</div>
+        </div>
+        <div class="tile">
+          <div class="tile-label">Since last poop</div>
+          <div class="tile-value" id="since-poop">—</div>
+        </div>
+        <div class="tile">
+          <div class="tile-label">Avg / feed today</div>
+          <div class="tile-value" id="avg-feed">—</div>
+        </div>
+        <div class="tile">
+          <div class="tile-label">Poops today</div>
+          <div class="tile-value" id="today-poops">0</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Milk per day chart -->
+    <section class="panel" aria-labelledby="milk-chart-heading">
+      <h2 id="milk-chart-heading" class="panel-title">Milk per day</h2>
+      <p class="panel-sub" id="milk-chart-sub">Total mL, by day</p>
+      <div class="chart" id="milk-chart"></div>
+    </section>
+
+    <!-- Feeds & poops chart -->
+    <section class="panel" aria-labelledby="count-chart-heading">
+      <h2 id="count-chart-heading" class="panel-title">Feeds &amp; poops per day</h2>
+      <div class="legend" aria-hidden="true">
+        <span class="legend-item"><span class="swatch swatch-drink"></span>Feeds</span>
+        <span class="legend-item"><span class="swatch swatch-poop"></span>Poops</span>
+      </div>
+      <div class="chart" id="count-chart"></div>
+    </section>
+
+    <!-- History -->
+    <section class="panel" aria-labelledby="history-heading">
+      <h2 id="history-heading" class="panel-title">History</h2>
+      <ul class="history" id="history"></ul>
+      <p class="empty" id="history-empty" hidden>No entries yet. Tap a button below to start. 👶</p>
+    </section>
+  </main>
+
+  <!-- Bottom action bar -->
+  <nav class="actionbar" aria-label="Add entry">
+    <button class="action action-drink" type="button" data-add="drink">
+      <span class="action-emoji">🍼</span><span>Drink</span>
+    </button>
+    <button class="action action-poop" type="button" data-add="poop">
+      <span class="action-emoji">💩</span><span>Poop</span>
+    </button>
+  </nav>
+
+  <!-- Entry sheet (add / edit) -->
+  <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <form id="entry-form">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 class="sheet-title" id="sheet-title">Add feed</h2>
+        <button type="button" class="sheet-close" id="sheet-cancel" aria-label="Close">✕</button>
+      </div>
+
+      <input type="hidden" id="field-id" />
+      <input type="hidden" id="field-type" />
+
+      <div class="field" id="amount-field">
+        <label for="field-amount">Amount</label>
+        <div class="amount-row">
+          <input type="number" id="field-amount" inputmode="numeric" min="0" step="5" placeholder="0" />
+          <span class="amount-unit">mL</span>
+        </div>
+        <div class="presets" id="presets"></div>
+      </div>
+
+      <div class="field">
+        <label for="field-when">Date &amp; time</label>
+        <div class="when-row">
+          <input type="datetime-local" id="field-when" required />
+          <button type="button" class="now-btn" id="field-now">Now</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="field-note">Note <span class="optional">(optional)</span></label>
+        <input type="text" id="field-note" maxlength="500" placeholder="Anything to remember…" />
+      </div>
+
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-danger" id="field-delete" hidden>Delete</button>
+        <button type="submit" class="btn btn-primary" id="field-save">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
