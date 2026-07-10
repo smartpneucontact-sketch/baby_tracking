@@ -2,13 +2,18 @@
 
 /* ------------------------------------------------------------------ state */
 const RANGES = [7, 14, 30];
-const PRESETS = [30, 60, 90, 120, 150, 180, 210, 240];
 const FETCH_DAYS = 60;
+
+const TYPE_META = {
+  drink:  { noun: 'feed',          field: 'amount_ml',    qtyLabel: 'Amount',   unit: 'mL',  presets: [30, 60, 90, 120, 150, 180, 210, 240], save: 'Save',   saved: '🍼 Feed saved' },
+  breast: { noun: 'breastfeeding', field: 'duration_min', qtyLabel: 'Duration', unit: 'min', presets: [5, 10, 15, 20, 25, 30, 40, 45],        save: 'Save',   saved: '🤱 Breastfeeding saved' },
+  poop:   { noun: 'poop',          save: 'Save',   saved: '💩 Poop saved' },
+  vitd:   { noun: 'vitamin D',     save: 'Done ✓', saved: '💊 Vitamin D logged', confirm: 'Confirm the time below and tap Done to log a vitamin D dose.' },
+};
 
 const state = {
   events: [],
   rangeIdx: 0,
-  selectedPreset: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -47,7 +52,7 @@ function fmtSince(ms) {
   const d = Math.floor(h / 24);
   return `${d}d ${h % 24}h`;
 }
-function fmtMl(n) { return Number(n).toLocaleString(); }
+function fmtNum(n) { return Number(n).toLocaleString(); }
 
 function dayLabelFull(key) {
   const [y, m, d] = key.split('-').map(Number);
@@ -88,46 +93,66 @@ async function loadEvents() {
 }
 
 /* ---------------------------------------------------------- day bucketing */
+function newBucket(extra) {
+  return { milk: 0, bottles: 0, breastMin: 0, breastCount: 0, poops: 0, vitd: 0, ...extra };
+}
+function tally(bucket, ev) {
+  if (ev.type === 'drink') { bucket.bottles++; bucket.milk += ev.amount_ml || 0; }
+  else if (ev.type === 'breast') { bucket.breastCount++; bucket.breastMin += ev.duration_min || 0; }
+  else if (ev.type === 'poop') { bucket.poops++; }
+  else if (ev.type === 'vitd') { bucket.vitd++; }
+}
+
 function buildDays(n) {
   const days = [];
   const base = startOfToday();
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date(base);
     d.setDate(base.getDate() - i);
-    days.push({ key: dayKey(d), date: d, milk: 0, feeds: 0, poops: 0, isToday: i === 0 });
+    days.push(newBucket({ key: dayKey(d), date: d, isToday: i === 0 }));
   }
   const index = new Map(days.map((d) => [d.key, d]));
   for (const ev of state.events) {
     const bucket = index.get(dayKey(ev.occurred_at));
-    if (!bucket) continue;
-    if (ev.type === 'drink') { bucket.feeds++; bucket.milk += ev.amount_ml || 0; }
-    else { bucket.poops++; }
+    if (bucket) tally(bucket, ev);
   }
+  days.forEach((d) => { d.feeds = d.bottles + d.breastCount; });
   return days;
 }
 
 /* ------------------------------------------------------------- summary UI */
 function renderSummary() {
   const todayKey = dayKey(new Date());
-  let ml = 0, feeds = 0, poops = 0;
-  let lastFeed = null, lastPoop = null;
+  const t = newBucket();
+  let lastFeed = null, lastPoop = null, lastVitdToday = null;
 
   for (const ev of state.events) {
-    if (ev.type === 'drink' && !lastFeed) lastFeed = ev;
+    if ((ev.type === 'drink' || ev.type === 'breast') && !lastFeed) lastFeed = ev;
     if (ev.type === 'poop' && !lastPoop) lastPoop = ev;
     if (dayKey(ev.occurred_at) === todayKey) {
-      if (ev.type === 'drink') { feeds++; ml += ev.amount_ml || 0; }
-      else { poops++; }
+      tally(t, ev);
+      if (ev.type === 'vitd' && !lastVitdToday) lastVitdToday = ev; // events are DESC → latest first
     }
   }
 
-  $('today-ml').textContent = fmtMl(ml);
-  $('today-feeds').textContent = feeds;
-  $('today-poops').textContent = poops;
-  $('avg-feed').textContent = feeds ? `${Math.round(ml / feeds)} mL` : '—';
+  $('today-ml').textContent = fmtNum(t.milk);
+  $('today-feeds').textContent = t.bottles;
+  $('today-poops').textContent = t.poops;
+  $('avg-feed').textContent = t.bottles ? `${Math.round(t.milk / t.bottles)} mL` : '—';
+  $('breast-today').textContent = t.breastCount ? `${t.breastMin} min` : '—';
+
   const now = Date.now();
   $('since-feed').textContent = lastFeed ? fmtSince(now - new Date(lastFeed.occurred_at)) : '—';
   $('since-poop').textContent = lastPoop ? fmtSince(now - new Date(lastPoop.occurred_at)) : '—';
+
+  const vitdEl = $('vitd-today');
+  if (lastVitdToday) {
+    vitdEl.textContent = `✓ ${fmtTime(lastVitdToday.occurred_at)}`;
+    vitdEl.className = 'tile-value good';
+  } else {
+    vitdEl.textContent = 'Not yet';
+    vitdEl.className = 'tile-value muted';
+  }
 }
 
 /* --------------------------------------------------------------- charting */
@@ -151,33 +176,34 @@ function xLabel(day, count) {
 }
 function showEvery(count) { return count <= 14 ? 1 : 5; }
 
-// Single-series column chart (milk per day).
-function milkChart(container, days) {
+// Single-series column chart (milk mL or breast minutes).
+function singleSeriesChart(container, days, opts) {
   const W = Math.max(240, container.clientWidth || 320);
   const H = 190, padL = 34, padR = 8, padT = 16, padB = 26;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const n = days.length;
-  const hasData = days.some((d) => d.milk > 0);
-  if (!hasData) { container.innerHTML = '<div class="chart-empty">No milk logged yet in this range.</div>'; return; }
+  const vals = days.map(opts.value);
+  if (!vals.some((v) => v > 0)) { container.innerHTML = `<div class="chart-empty">${opts.emptyMsg}</div>`; return; }
 
-  const max = niceMax(Math.max(...days.map((d) => d.milk)));
+  const max = niceMax(Math.max(...vals));
   const y = (v) => padT + plotH - (v / max) * plotH;
   const bandW = plotW / n;
   const barW = Math.min(24, bandW * 0.6);
   const every = showEvery(n);
   const labelBars = n <= 10;
 
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Milk per day chart">`;
-  for (const t of [0, max / 2, max]) {
-    svg += `<line class="${t === 0 ? 'axis-line' : 'grid-line'}" x1="${padL}" y1="${y(t)}" x2="${W - padR}" y2="${y(t)}"/>`;
-    svg += `<text class="tick-text" x="${padL - 6}" y="${y(t) + 3.5}" text-anchor="end">${fmtMl(Math.round(t))}</text>`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${opts.aria}">`;
+  for (const tick of [0, max / 2, max]) {
+    svg += `<line class="${tick === 0 ? 'axis-line' : 'grid-line'}" x1="${padL}" y1="${y(tick)}" x2="${W - padR}" y2="${y(tick)}"/>`;
+    svg += `<text class="tick-text" x="${padL - 6}" y="${y(tick) + 3.5}" text-anchor="end">${fmtNum(Math.round(tick))}</text>`;
   }
   days.forEach((d, i) => {
+    const v = vals[i];
     const bx = padL + i * bandW + (bandW - barW) / 2;
-    if (d.milk > 0) {
-      const by = y(d.milk);
-      svg += `<path class="bar-drink" d="${barPath(bx, by, barW, padT + plotH - by, 4)}"/>`;
-      if (labelBars) svg += `<text class="bar-label" x="${bx + barW / 2}" y="${by - 5}" text-anchor="middle">${fmtMl(d.milk)}</text>`;
+    if (v > 0) {
+      const by = y(v);
+      svg += `<path class="${opts.barClass}" d="${barPath(bx, by, barW, padT + plotH - by, 4)}"/>`;
+      if (labelBars) svg += `<text class="bar-label" x="${bx + barW / 2}" y="${by - 5}" text-anchor="middle">${fmtNum(v)}</text>`;
     } else {
       svg += `<rect class="bar-empty" x="${bx}" y="${padT + plotH - 2}" width="${barW}" height="2" rx="1"/>`;
     }
@@ -189,6 +215,19 @@ function milkChart(container, days) {
   container.innerHTML = svg;
 }
 
+function milkChart(container, days) {
+  singleSeriesChart(container, days, {
+    value: (d) => d.milk, barClass: 'bar-drink',
+    emptyMsg: 'No bottle milk logged yet in this range.', aria: 'Bottle milk per day chart',
+  });
+}
+function breastChart(container, days) {
+  singleSeriesChart(container, days, {
+    value: (d) => d.breastMin, barClass: 'bar-breast',
+    emptyMsg: 'No breastfeeding logged yet in this range.', aria: 'Breastfeeding minutes per day chart',
+  });
+}
+
 // Grouped column chart (feeds vs poops per day).
 function countChart(container, days) {
   const W = Math.max(240, container.clientWidth || 320);
@@ -196,8 +235,10 @@ function countChart(container, days) {
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const n = days.length;
   const rawMax = Math.max(1, ...days.map((d) => Math.max(d.feeds, d.poops)));
-  const hasData = days.some((d) => d.feeds > 0 || d.poops > 0);
-  if (!hasData) { container.innerHTML = '<div class="chart-empty">No feeds or poops yet in this range.</div>'; return; }
+  if (!days.some((d) => d.feeds > 0 || d.poops > 0)) {
+    container.innerHTML = '<div class="chart-empty">No feeds or poops yet in this range.</div>';
+    return;
+  }
 
   const step = Math.max(1, Math.ceil(rawMax / 4));
   const max = step * Math.ceil(rawMax / step);
@@ -209,9 +250,9 @@ function countChart(container, days) {
   const every = showEvery(n);
 
   let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Feeds and poops per day chart">`;
-  for (let t = 0; t <= max; t += step) {
-    svg += `<line class="${t === 0 ? 'axis-line' : 'grid-line'}" x1="${padL}" y1="${y(t)}" x2="${W - padR}" y2="${y(t)}"/>`;
-    svg += `<text class="tick-text" x="${padL - 6}" y="${y(t) + 3.5}" text-anchor="end">${t}</text>`;
+  for (let tick = 0; tick <= max; tick += step) {
+    svg += `<line class="${tick === 0 ? 'axis-line' : 'grid-line'}" x1="${padL}" y1="${y(tick)}" x2="${W - padR}" y2="${y(tick)}"/>`;
+    svg += `<text class="tick-text" x="${padL - 6}" y="${y(tick) + 3.5}" text-anchor="end">${tick}</text>`;
   }
   days.forEach((d, i) => {
     const cx = padL + i * bandW + bandW / 2;
@@ -228,14 +269,34 @@ function countChart(container, days) {
 }
 
 /* --------------------------------------------------------------- history */
+const HISTORY_META = {
+  drink:  { icon: '🍼', cls: 'drink',  sub: 'Bottle' },
+  breast: { icon: '🤱', cls: 'breast', sub: 'Breastfeeding' },
+  poop:   { icon: '💩', cls: 'poop',   sub: 'Diaper' },
+  vitd:   { icon: '💊', cls: 'vitd',   sub: 'Supplement' },
+};
+function historyTitle(ev) {
+  if (ev.type === 'drink') return `${fmtNum(ev.amount_ml || 0)} mL`;
+  if (ev.type === 'breast') return `${ev.duration_min || 0} min`;
+  if (ev.type === 'poop') return 'Poop';
+  return 'Vitamin D';
+}
+function dailyTotalHtml(a) {
+  const parts = [];
+  if (a.milk > 0) parts.push(`<span class="dd-ml">${fmtNum(a.milk)} mL</span>`);
+  if (a.breastMin > 0) parts.push(`<span class="dd-breast">${a.breastMin} min</span>`);
+  if (a.poops > 0) parts.push(`${a.poops}💩`);
+  if (a.vitd > 0) parts.push('💊');
+  return parts.join(' · ');
+}
+
 function aggregateByDay() {
   const map = new Map();
   for (const ev of state.events) {
     const key = dayKey(ev.occurred_at);
     let a = map.get(key);
-    if (!a) { a = { milk: 0, feeds: 0, poops: 0 }; map.set(key, a); }
-    if (ev.type === 'drink') { a.feeds++; a.milk += ev.amount_ml || 0; }
-    else { a.poops++; }
+    if (!a) { a = newBucket(); map.set(key, a); }
+    tally(a, ev);
   }
   return map;
 }
@@ -253,24 +314,23 @@ function renderHistory() {
     const key = dayKey(ev.occurred_at);
     if (key !== currentDay) {
       currentDay = key;
-      const a = totals.get(key) || { milk: 0, feeds: 0, poops: 0 };
+      const a = totals.get(key) || newBucket();
       const div = document.createElement('li');
       div.className = 'day-divider';
       div.innerHTML =
         `<span class="dd-name">${esc(dayLabelFull(key))}</span>` +
-        `<span class="dd-total"><span class="dd-ml">${fmtMl(a.milk)} mL</span> · ${a.feeds}🍼 · ${a.poops}💩</span>`;
+        `<span class="dd-total">${dailyTotalHtml(a)}</span>`;
       list.appendChild(div);
     }
+    const meta = HISTORY_META[ev.type] || HISTORY_META.poop;
     const li = document.createElement('li');
     li.className = 'history-item';
     li.dataset.id = ev.id;
-    const isDrink = ev.type === 'drink';
-    const title = isDrink ? `${fmtMl(ev.amount_ml || 0)} mL` : 'Poop';
     li.innerHTML =
-      `<div class="hi-icon ${isDrink ? 'drink' : 'poop'}">${isDrink ? '🍼' : '💩'}</div>` +
+      `<div class="hi-icon ${meta.cls}">${meta.icon}</div>` +
       `<div class="hi-body">` +
-        `<div class="hi-title">${title}</div>` +
-        `<div class="hi-sub">${isDrink ? 'Feed' : 'Diaper'}</div>` +
+        `<div class="hi-title">${esc(historyTitle(ev))}</div>` +
+        `<div class="hi-sub">${meta.sub}</div>` +
         (ev.note ? `<div class="hi-note">${esc(ev.note)}</div>` : '') +
       `</div>` +
       `<div class="hi-when">${fmtTime(ev.occurred_at)}</div>`;
@@ -282,25 +342,27 @@ function renderHistory() {
 /* -------------------------------------------------------------- render all */
 function renderAll() {
   const days = buildDays(RANGES[state.rangeIdx]);
+  const label = `last ${RANGES[state.rangeIdx]} days`;
   renderSummary();
   milkChart($('milk-chart'), days);
+  breastChart($('breast-chart'), days);
   countChart($('count-chart'), days);
-  $('milk-chart-sub').textContent = `Total mL, last ${RANGES[state.rangeIdx]} days`;
+  $('milk-chart-sub').textContent = `Total mL, ${label}`;
+  $('breast-chart-sub').textContent = `Total minutes, ${label}`;
   renderHistory();
 }
 
 /* -------------------------------------------------------------- the sheet */
-function buildPresets() {
+function buildPresets(presets) {
   const wrap = $('presets');
   wrap.innerHTML = '';
-  PRESETS.forEach((v) => {
+  presets.forEach((v) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'preset';
     b.textContent = v;
     b.addEventListener('click', () => {
       $('field-amount').value = v;
-      state.selectedPreset = v;
       syncPresetHighlight();
     });
     wrap.appendChild(b);
@@ -315,36 +377,48 @@ function syncPresetHighlight() {
 
 function openSheet(type, ev) {
   const editing = !!ev;
+  const meta = TYPE_META[type];
   $('field-type').value = type;
   $('field-id').value = editing ? ev.id : '';
-  $('sheet-title').textContent =
-    (editing ? 'Edit ' : 'Add ') + (type === 'drink' ? 'feed' : 'poop');
+  $('sheet-title').textContent = (editing ? 'Edit ' : 'Add ') + meta.noun;
 
-  $('amount-field').hidden = type !== 'drink';
-  $('field-amount').value = editing && ev.amount_ml != null ? ev.amount_ml : '';
+  const hasQty = !!meta.field;
+  $('amount-field').hidden = !hasQty;
+  if (hasQty) {
+    $('qty-label').textContent = meta.qtyLabel;
+    $('qty-unit').textContent = meta.unit;
+    buildPresets(meta.presets);
+    const cur = editing ? ev[meta.field] : null;
+    $('field-amount').value = cur != null ? cur : '';
+  }
+
+  const note = $('confirm-note');
+  if (meta.confirm) { note.hidden = false; note.textContent = meta.confirm; }
+  else note.hidden = true;
+
   $('field-when').value = toLocalInput(editing ? ev.occurred_at : new Date());
   $('field-note').value = editing && ev.note ? ev.note : '';
   $('field-delete').hidden = !editing;
-  $('field-save').textContent = editing ? 'Save changes' : 'Save';
+  $('field-save').textContent = editing ? 'Save changes' : meta.save;
   syncPresetHighlight();
 
   $('sheet-backdrop').hidden = false;
   $('sheet').hidden = false;
   document.body.style.overflow = 'hidden';
-  if (type === 'drink' && !editing) setTimeout(() => $('field-amount').focus(), 250);
+  if (hasQty && !editing) setTimeout(() => $('field-amount').focus(), 250);
 }
 
 function closeSheet() {
   $('sheet').hidden = true;
   $('sheet-backdrop').hidden = true;
   document.body.style.overflow = '';
-  state.selectedPreset = null;
 }
 
 async function submitSheet(e) {
   e.preventDefault();
   const id = $('field-id').value;
   const type = $('field-type').value;
+  const meta = TYPE_META[type];
   const whenStr = $('field-when').value;
   if (!whenStr) { toast('Please set a date & time'); return; }
 
@@ -353,10 +427,13 @@ async function submitSheet(e) {
     occurred_at: new Date(whenStr).toISOString(),
     note: $('field-note').value.trim(),
   };
-  if (type === 'drink') {
-    const amount = Number($('field-amount').value);
-    if (!Number.isFinite(amount) || amount < 0) { toast('Enter an amount in mL'); return; }
-    payload.amount_ml = amount;
+  if (meta.field) {
+    const q = Number($('field-amount').value);
+    if (!Number.isFinite(q) || q < 0) {
+      toast(type === 'breast' ? 'Enter a duration in minutes' : 'Enter an amount in mL');
+      return;
+    }
+    payload[meta.field] = q;
   }
 
   const saveBtn = $('field-save');
@@ -366,7 +443,7 @@ async function submitSheet(e) {
     else await api('/api/events', { method: 'POST', body: JSON.stringify(payload) });
     closeSheet();
     await loadEvents();
-    toast(id ? 'Updated' : (type === 'drink' ? '🍼 Feed saved' : '💩 Poop saved'));
+    toast(id ? 'Updated' : meta.saved);
   } catch (err) {
     toast(err.message);
   } finally {
@@ -390,8 +467,6 @@ async function deleteEntry() {
 
 /* ----------------------------------------------------------------- wiring */
 function init() {
-  buildPresets();
-
   document.querySelectorAll('[data-add]').forEach((btn) =>
     btn.addEventListener('click', () => openSheet(btn.dataset.add, null)));
 
@@ -414,6 +489,7 @@ function init() {
     resizeT = setTimeout(() => {
       const days = buildDays(RANGES[state.rangeIdx]);
       milkChart($('milk-chart'), days);
+      breastChart($('breast-chart'), days);
       countChart($('count-chart'), days);
     }, 150);
   });
@@ -422,7 +498,6 @@ function init() {
     if (e.key === 'Escape' && !$('sheet').hidden) closeSheet();
   });
 
-  // Keep "time since" fresh.
   setInterval(() => { if (state.events.length) renderSummary(); }, 60000);
 
   loadEvents().catch((err) => toast(err.message));

@@ -11,13 +11,14 @@ app.use(express.static(path.join(__dirname, 'public')));
 // ---- Prepared statements --------------------------------------------------
 const stmts = {
   insert: db.prepare(`
-    INSERT INTO events (type, amount_ml, occurred_at, note)
-    VALUES (@type, @amount_ml, @occurred_at, @note)
+    INSERT INTO events (type, amount_ml, duration_min, occurred_at, note)
+    VALUES (@type, @amount_ml, @duration_min, @occurred_at, @note)
     RETURNING *
   `),
   update: db.prepare(`
     UPDATE events
-    SET type = @type, amount_ml = @amount_ml, occurred_at = @occurred_at, note = @note
+    SET type = @type, amount_ml = @amount_ml, duration_min = @duration_min,
+        occurred_at = @occurred_at, note = @note
     WHERE id = @id
     RETURNING *
   `),
@@ -28,10 +29,12 @@ const stmts = {
 };
 
 // ---- Validation & normalization -------------------------------------------
+const TYPES = ['drink', 'poop', 'breast', 'vitd'];
+
 function normalize(input) {
   const type = input.type;
-  if (type !== 'drink' && type !== 'poop') {
-    return { error: 'type must be "drink" or "poop"' };
+  if (!TYPES.includes(type)) {
+    return { error: 'type must be one of: drink, breast, poop, vitd' };
   }
 
   const when = new Date(input.occurred_at);
@@ -40,12 +43,20 @@ function normalize(input) {
   }
 
   let amount_ml = null;
+  let duration_min = null;
+
   if (type === 'drink') {
     const n = Number(input.amount_ml);
     if (!Number.isFinite(n) || n < 0) {
       return { error: 'amount_ml must be a number of 0 or more' };
     }
     amount_ml = Math.round(n);
+  } else if (type === 'breast') {
+    const n = Number(input.duration_min);
+    if (!Number.isFinite(n) || n < 0) {
+      return { error: 'duration_min must be a number of 0 or more' };
+    }
+    duration_min = Math.round(n);
   }
 
   let note = null;
@@ -57,6 +68,7 @@ function normalize(input) {
     value: {
       type,
       amount_ml,
+      duration_min,
       occurred_at: when.toISOString(),
       note,
     },
@@ -88,6 +100,7 @@ app.put('/api/events/:id', (req, res) => {
   const merged = {
     type: req.body.type ?? existing.type,
     amount_ml: req.body.amount_ml ?? existing.amount_ml,
+    duration_min: req.body.duration_min ?? existing.duration_min,
     occurred_at: req.body.occurred_at ?? existing.occurred_at,
     note: req.body.note ?? existing.note,
   };

@@ -8,16 +8,30 @@ A simple, mobile-first web app to track your baby's **feeds (in mL)** and
 
 ## Features
 
-- **🍼 Drink** and **💩 Poop** buttons, always in reach at the bottom of the screen.
+Four one-tap buttons, always in reach at the bottom of the screen:
+
+- **🍼 Drink** — bottle feed, logged in **mL** (presets 30–240).
+- **🤱 Breast** — breastfeeding, logged as a **duration in minutes** (presets 5–45).
+- **💩 Poop** — diaper change.
+- **💊 Vit D** — vitamin D dose: confirm the time and tap **Done**.
+
+Plus:
+
 - Every entry defaults to the **current date & time**, which you can edit (there's
   a "Now" shortcut too).
-- Amount presets (30–240 mL) so logging a feed is one or two taps.
-- **Analytics**: milk today, feeds/poops today, time since last feed, time since
-  last poop, average per feed, plus **milk-per-day** and **feeds & poops-per-day**
-  charts (7 / 14 / 30-day range toggle).
-- **Daily totals** on every day in the History list (e.g. `905 mL · 7🍼 · 3💩`).
+- **Analytics**: bottle milk today, breastfeeding minutes today, time since last
+  feed (bottle *or* breast), time since last poop, whether vitamin D was given
+  today, average per bottle, plus **bottle-milk-per-day**, **breastfeeding-per-day**
+  and **feeds & poops-per-day** charts (7 / 14 / 30-day range toggle).
+- **Daily totals** on every day in the History list (e.g. `905 mL · 60 min · 3💩 · 💊`).
 - Tap any history entry to **edit or delete** it.
 - Works great installed to your phone's home screen; light & dark mode.
+
+> **Upgrading an existing deployment?** The database schema upgrades itself
+> automatically on first start after this change — every existing feed and poop
+> is copied into the new table inside a single transaction (with a row-count
+> check) before the old one is dropped, so **no stored data is lost**. The
+> upgrade runs once and is skipped on every later start.
 
 ## Tech
 
@@ -87,10 +101,11 @@ The database is created at `./data/baby.db` by default (override with
 | Method | Path | Body |
 |--------|------|------|
 | `GET`  | `/api/events?since=<ISO>` | — (lists events, newest first) |
-| `POST` | `/api/events` | `{ type: "drink"\|"poop", amount_ml?, occurred_at, note? }` |
+| `POST` | `/api/events` | `{ type, amount_ml?, duration_min?, occurred_at, note? }` |
 | `PUT`  | `/api/events/:id` | any of the above fields to change |
 | `DELETE` | `/api/events/:id` | — |
 | `GET`  | `/api/health` | — (used by Railway health checks) |
 
-`occurred_at` is an ISO 8601 timestamp; `amount_ml` is required for `drink` and
-ignored for `poop`.
+`type` is one of `drink`, `breast`, `poop`, `vitd`. `occurred_at` is an ISO 8601
+timestamp. `amount_ml` is required for `drink`; `duration_min` is required for
+`breast`; both are ignored for `poop` and `vitd`.

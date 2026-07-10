@@ -25,7 +25,7 @@
       <h2 id="today-heading" class="panel-title">Today</h2>
       <div class="hero">
         <div class="hero-value"><span id="today-ml">0</span><span class="hero-unit">mL</span></div>
-        <div class="hero-label">milk today · <span id="today-feeds">0</span> feeds</div>
+        <div class="hero-label">bottle milk today · <span id="today-feeds">0</span> bottles</div>
       </div>
       <div class="tiles">
         <div class="tile">
@@ -37,21 +37,36 @@
           <div class="tile-value" id="since-poop">—</div>
         </div>
         <div class="tile">
-          <div class="tile-label">Avg / feed today</div>
-          <div class="tile-value" id="avg-feed">—</div>
+          <div class="tile-label">Breastfeeding today</div>
+          <div class="tile-value" id="breast-today">—</div>
         </div>
         <div class="tile">
           <div class="tile-label">Poops today</div>
           <div class="tile-value" id="today-poops">0</div>
         </div>
+        <div class="tile">
+          <div class="tile-label">Vitamin D today</div>
+          <div class="tile-value" id="vitd-today">—</div>
+        </div>
+        <div class="tile">
+          <div class="tile-label">Avg / bottle</div>
+          <div class="tile-value" id="avg-feed">—</div>
+        </div>
       </div>
     </section>
 
-    <!-- Milk per day chart -->
+    <!-- Bottle milk per day chart -->
     <section class="panel" aria-labelledby="milk-chart-heading">
-      <h2 id="milk-chart-heading" class="panel-title">Milk per day</h2>
+      <h2 id="milk-chart-heading" class="panel-title">Bottle milk per day</h2>
       <p class="panel-sub" id="milk-chart-sub">Total mL, by day</p>
       <div class="chart" id="milk-chart"></div>
+    </section>
+
+    <!-- Breastfeeding per day chart -->
+    <section class="panel" aria-labelledby="breast-chart-heading">
+      <h2 id="breast-chart-heading" class="panel-title">Breastfeeding per day</h2>
+      <p class="panel-sub" id="breast-chart-sub">Total minutes, by day</p>
+      <div class="chart" id="breast-chart"></div>
     </section>
 
     <!-- Feeds & poops chart -->
@@ -77,8 +92,14 @@
     <button class="action action-drink" type="button" data-add="drink">
       <span class="action-emoji">🍼</span><span>Drink</span>
     </button>
+    <button class="action action-breast" type="button" data-add="breast">
+      <span class="action-emoji">🤱</span><span>Breast</span>
+    </button>
     <button class="action action-poop" type="button" data-add="poop">
       <span class="action-emoji">💩</span><span>Poop</span>
+    </button>
+    <button class="action action-vitd" type="button" data-add="vitd">
+      <span class="action-emoji">💊</span><span>Vit D</span>
     </button>
   </nav>
 
@@ -96,13 +117,15 @@
       <input type="hidden" id="field-type" />
 
       <div class="field" id="amount-field">
-        <label for="field-amount">Amount</label>
+        <label for="field-amount" id="qty-label">Amount</label>
         <div class="amount-row">
           <input type="number" id="field-amount" inputmode="numeric" min="0" step="5" placeholder="0" />
-          <span class="amount-unit">mL</span>
+          <span class="amount-unit" id="qty-unit">mL</span>
         </div>
         <div class="presets" id="presets"></div>
       </div>
+
+      <p class="confirm-note" id="confirm-note" hidden></p>
 
       <div class="field">
         <label for="field-when">Date &amp; time</label>
